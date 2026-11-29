@@ -3,7 +3,9 @@ package ioc
 import (
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +41,7 @@ var registered = make([]BeanDefinition, 0)
 var registeredMu sync.Mutex
 
 type BeanDefinition interface {
+	abbreviatedOrigin() string
 	getScope() Scope
 	getType() reflect.Type
 	getNames() []string
@@ -81,6 +84,7 @@ type BeanDefinition interface {
 }
 
 type BeanDefinitionImpl[T any] struct {
+	origin               string
 	scope                Scope
 	t                    reflect.Type
 	names                []string
@@ -283,7 +287,51 @@ func (this *BeanDefinitionImpl[T]) PreDestroy(f func(T)) *BeanDefinitionImpl[T] 
 func (this *BeanDefinitionImpl[T]) Register() {
 	lang.Assert(this.factoryMethod != nil, "Bean factory method must be provided")
 	lang.Assert(this.scope == Singleton || len(this.eventListenerMethods) == 0, "EventListener bean must be a singleton: %s", this)
+	this.origin = this.registrationOrigin()
 	register(this)
+}
+
+func (this *BeanDefinitionImpl[T]) registrationOrigin() string {
+	var pcs [1]uintptr
+	if runtime.Callers(3, pcs[:]) == 0 {
+		return "unknown"
+	}
+	frame, _ := runtime.CallersFrames(pcs[:]).Next()
+	function := frame.Function
+	offset := strings.LastIndexByte(function, '/')
+	index := strings.IndexByte(function[offset+1:], '.')
+	if index < 0 {
+		return filepath.Base(frame.File)
+	}
+	packagePath := function[:offset+1+index]
+	return packagePath + "/" + filepath.Base(frame.File)
+}
+
+func (this *BeanDefinitionImpl[T]) abbreviatedOrigin() string {
+	t := this.getType()
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	packagePath := t.PkgPath()
+	if packagePath == "" {
+		return this.origin
+	}
+	packageParts := strings.Split(packagePath, "/")
+	originParts := strings.Split(this.origin, "/")
+	common := 0
+	for common < len(packageParts) &&
+		common < len(originParts)-1 &&
+		packageParts[common] == originParts[common] {
+		common++
+	}
+	if common == 0 {
+		return this.origin
+	}
+	relative := strings.Repeat("../", len(packageParts)-common) + strings.Join(originParts[common:], "/")
+	if len(relative) < len(this.origin) {
+		return relative
+	}
+	return this.origin
 }
 
 func (this *BeanDefinitionImpl[T]) getScope() Scope {

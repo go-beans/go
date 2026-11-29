@@ -218,7 +218,7 @@ func (this *ApplicationContext) addInstantiated(bean BeanDefinition) {
 	this.instantiated = append(this.instantiated, bean)
 	this.instantiatedMu.Unlock()
 
-	slog.Debug(fmt.Sprintf("Service %v", bean))
+	slog.Debug(fmt.Sprintf("Service %v from %s", bean, bean.abbreviatedOrigin()))
 }
 
 func (this *ApplicationContext) getInstantiated() []BeanDefinition {

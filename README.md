@@ -562,14 +562,14 @@ gracefully stops them before the application exits.
 ```
 D:\dev\playground>go run ./cmd/app
 LOG4G INFO  Loaded configuration from config/log4g.yaml
-2026-10-23 20:46:42.318 INFO  github.com/go-external-config/go/env/Environment:182 - Active profiles: prod, live
-2026-10-23 20:46:42.319 INFO  github.com/go-external-config/go/env/Environment:187 - Loaded configuration from config/application.yaml
-2026-10-23 20:46:42.338 INFO  github.com/go-external-config/go/env/Environment:187 - Loaded configuration from config/application-live.properties
-2026-10-23 20:46:42.342 INFO  github.com/go-beans/go/ioc:61 - Starting application (PID 13928)
-2026-10-23 20:46:42.343 DEBUG github.com/go-beans/go/ioc/ApplicationContext:221 - Created *github.com/go-perfstat/ioc/perfstat.PerfStatPostProcessor [singleton, BeanPostProcessor]
-2026-10-23 20:46:42.344 DEBUG github.com/go-beans/go/ioc/ApplicationContext:221 - Created *bytes.Buffer 'fallbackReader1' [singleton]
-2026-10-23 20:46:42.344 DEBUG github.com/go-beans/go/ioc/ApplicationContext:221 - Created *playground/internal/app.Service1 [singleton, Lifecycle]
-2026-10-23 20:46:42.349 ERROR github.com/go-beans/go/ioc/ApplicationContext:636 - Application context run failed. *err.RuntimeException: Error creating bean *playground/internal/app.Service1 [singleton, Lifecycle]
+2026-11-29 14:15:11.626 INFO  github.com/go-external-config/go/env/Environment:182 - Active profiles: prod, live
+2026-11-29 14:15:11.627 INFO  github.com/go-external-config/go/env/Environment:187 - Loaded configuration from config/application.yaml
+2026-11-29 14:15:11.628 INFO  github.com/go-external-config/go/env/Environment:187 - Loaded configuration from config/application-live.properties
+2026-11-29 14:15:11.632 INFO  github.com/go-beans/go/ioc:61 - Starting application (PID 22716)
+2026-11-29 14:15:11.633 DEBUG github.com/go-beans/go/ioc/ApplicationContext:221 - Service *github.com/go-perfstat/ioc/perfstat.PerfStatPostProcessor [singleton, BeanPostProcessor] from ../ioc.go
+2026-11-29 14:15:11.633 DEBUG github.com/go-beans/go/ioc/ApplicationContext:221 - Service *bytes.Buffer 'fallbackReader1' [singleton] from main/main.go
+2026-11-29 14:15:11.634 DEBUG github.com/go-beans/go/ioc/ApplicationContext:221 - Service *playground/internal/app.Service1 [singleton, Lifecycle] from main/main.go
+2026-11-29 14:15:11.639 ERROR github.com/go-beans/go/ioc/ApplicationContext:636 - Application context run failed. *err.RuntimeException: Error creating bean *playground/internal/app.Service1 [singleton, Lifecycle]
         at github.com/go-beans/go/ioc.(*ApplicationContext).beanInstanceWithPath.func1 (D:/dev/go-beans/ioc/ApplicationContext.go:160)
         at github.com/go-beans/go/ioc.(*ApplicationContext).beanInstanceWithPath (D:/dev/go-beans/ioc/ApplicationContext.go:178)
         at github.com/go-beans/go/ioc.(*ApplicationContext).beanInstance (D:/dev/go-beans/ioc/ApplicationContext.go:155)
@@ -579,12 +579,12 @@ LOG4G INFO  Loaded configuration from config/log4g.yaml
         at github.com/go-beans/go/ioc.(*ApplicationContext).initializeBeans (D:/dev/go-beans/ioc/ApplicationContext.go:354)
         at github.com/go-beans/go/ioc.(*ApplicationContext).doRefresh (D:/dev/go-beans/ioc/ApplicationContext.go:249)
         at github.com/go-beans/go/ioc.(*ApplicationContext).run (D:/dev/go-beans/ioc/ApplicationContext.go:578)
-        at github.com/go-beans/go/ioc.Run (D:/dev/go-beans/ioc/ioc.go:294)
+        at github.com/go-beans/go/ioc.Run (D:/dev/go-beans/ioc/ioc.go:281)
         at main.main (D:/dev/playground/cmd/app/main.go:67)
 Caused by: *err.RuntimeException: Cannot bind configuration value '${db.pass}' to field 'dbPass'
         at github.com/go-external-config/go/env.BindPropertiesAny.func1.1 (D:/dev/go-external-config/env/env.go:75)
         at github.com/go-external-config/go/env.BindPropertiesAny (D:/dev/go-external-config/env/env.go:73)
-        at github.com/go-beans/go/ioc.(*BeanDefinitionImpl[...]).injectDependencies (D:/dev/go-beans/ioc/BeanDefinition.go:398)
+        at github.com/go-beans/go/ioc.(*BeanDefinitionImpl[...]).injectDependencies (D:/dev/go-beans/ioc/BeanDefinition.go:446)
         ... 10 more
 Caused by: *err.RuntimeException: Cannot get Consul property app/db/password
         at github.com/go-external-config/consul/env.(*ConsulPropertySource).getPropertyValue (D:/dev/go-external-config-consul/env/ConsulPropertySource.go:67)
@@ -603,8 +603,8 @@ Caused by: *url.Error: Get "http://127.0.0.1:8500/v1/kv/app/db/password"
 Caused by: *net.OpError: dial tcp 127.0.0.1:8500
 Caused by: *os.SyscallError: connectex
 Caused by: syscall.Errno: No connection could be made because the target machine actively refused it.
-2026-10-23 20:46:42.351 INFO  github.com/go-beans/go/ioc/ApplicationContext:603 - Closing application context (3 beans)
-2026-10-23 20:46:42.359 INFO  github.com/go-beans/go/ioc/ApplicationContext:611 - Application context closed in 8.624ms (uptime 20ms)
+2026-11-29 14:15:11.640 INFO  github.com/go-beans/go/ioc/ApplicationContext:603 - Closing application context with 3 services
+2026-11-29 14:15:11.641 INFO  github.com/go-beans/go/ioc/ApplicationContext:611 - Application context closed in 1.101ms (uptime 10ms)
 exit status 1
 ```
 

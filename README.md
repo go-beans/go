@@ -144,20 +144,6 @@ func (this *ServiceA) Run() {
 }
 ```
 
-project/cmd/package/main.go:
-
-```go
-package main
-
-import _ "project/internal/package/context"
-
-func main() {
-  defer ioc.Close()
-  ioc.Run()
-  // ioc.AwaitTermination()
-}
-```
-
 ## Bean Scopes
 
 When you create a bean definition, you create a recipe for creating actual instances of the class defined by that bean definition. The idea that a bean definition is a recipe is important, because it means that, as with a type, you can create many object instances from a single recipe.
@@ -233,6 +219,162 @@ Application runners execute in ascending order of their `Order(order)` value or 
 
 Unlike `Lifecycle` beans, application runners are executed as part of `ioc.Run()` rather than `ioc.Refresh()`. All runners must complete before the `ApplicationReadyEvent` is published.
 
+## Application Structure
+
+A Go project may contain multiple executables that share common services and infrastructure while maintaining their own application-specific components.
+
+Shared bean definitions can be registered in dedicated context packages and included through imports. Application-specific beans can be registered directly in the `init()` function of the executable's `main` package.
+
+This approach keeps the `main()` function focused on application lifecycle management, while application behavior is encapsulated in container-managed beans.
+
+### Short-Running Applications
+
+Short-running applications, such as batch jobs, data importers, and command-line utilities, can encapsulate their application logic in beans implementing the `ApplicationRunner` interface.
+
+cmd/importer/main.go:
+
+```go
+package main
+
+import (
+  _ "example/internal/storage/context"
+
+  "github.com/go-beans/go/ioc"
+)
+
+func init() {
+  ioc.Bean[*ImportRunner]().Factory(NewImportRunner).Register()
+}
+
+func main() {
+  ioc.Run()
+  defer ioc.Close()
+}
+```
+
+cmd/importer/ImportRunner.go:
+
+```go
+package main
+
+import (
+  "example/internal/storage"
+
+  "github.com/go-external-config/go/env"
+  "github.com/go-log4g/core/log4g"
+)
+
+type ImportRunner struct {
+  storageService *storage.StorageService `inject:""`
+
+  source string
+}
+
+func NewImportRunner() *ImportRunner {
+  return env.ConfigurationProperties("importer", &ImportRunner{
+    source: "data.csv",
+  })
+}
+
+// Implements ioc.ApplicationRunner
+func (this *ImportRunner) Run(args []string) {
+  log4g.Info("Importing {}", this.source)
+  this.storageService.Import(this.source)
+}
+```
+
+config/application.yaml:
+
+```yaml
+importer:
+  source: data/customers.csv
+```
+
+The shared context package registers the storage service, while the executable registers its own application runner. The container configures the runner, injects its dependencies, and executes it as part of `ioc.Run()`.
+
+After all application runners have completed, the application context is gracefully closed when `main()` returns.
+
+### Long-Running Applications
+
+Long-running applications, such as HTTP servers and background services, can use the Lifecycle interface to manage components that remain active throughout the application's lifetime.
+
+The executable can register and configure its own HTTP server while reusing services registered in shared context packages.
+
+cmd/dataservice/main.go:
+
+```go
+package main
+
+import (
+  "example/internal/customer"
+  _ "example/internal/customer/context"
+  "example/internal/product"
+  _ "example/internal/product/context"
+  "example/internal/services"
+  "example/internal/grpc"
+  "example/gen/dataservice/v1/dataservicev1connect"
+
+  "connectrpc.com/connect"
+  "github.com/go-beans/go/ioc"
+  "github.com/go-external-config/go/env"
+)
+
+func init() {
+  ioc.Bean[*services.HttpServer]().Factory(func() *services.HttpServer {
+    return services.NewHttpServer(env.Value[string]("${dataservice.listen}"))
+  }).PostConstruct(func(server *services.HttpServer) {
+    interceptor := connect.WithInterceptors(grpc.NewErrorInterceptor())
+    codec := connect.WithCodec(grpc.NewJsonCodec())
+    server.Handle(dataservicev1connect.NewCustomerServiceHandler(ioc.Resolve[*customer.CustomerFacade]()(), interceptor, codec))
+    server.Handle(dataservicev1connect.NewProductServiceHandler(ioc.Resolve[*product.ProductFacade]()(), interceptor, codec))
+  }).EventListener((*services.HttpServer).OnContextRefreshed).
+    EventListener((*services.HttpServer).OnContextClosed).
+    Register()
+}
+
+func main() {
+  ioc.Run()
+  defer ioc.Close()
+  ioc.AwaitTermination()
+}
+```
+
+The HTTP server is configured during bean initialization and participates in the application lifecycle through context event listeners. Its configuration and HTTP handler registration are specific to this executable.
+
+The `ioc.AwaitTermination()` call keeps the application running until termination is requested, after which deferred cleanup gracefully shuts down the server and releases other container-managed resources.
+
+## Application Termination
+
+If `ioc.AwaitTermination()` is not used, the application behaves like a batch job: `ioc.Run()` starts the context, executes application runners, publishes lifecycle events, and then the `main` function returns normally. Graceful shutdown still happens when `ioc.Close()` is deferred. `ioc.Close()` publishes `ContextClosedEvent`, stops `Lifecycle` beans, invokes destroy callbacks, and releases the global `ApplicationContext`.  
+Both `ioc.Run()` and `ioc.Refresh()` automatically close the application context if startup fails. Deferred cleanup should therefore be registered after successful initialization.
+
+```go
+func main() {
+  ioc.Run()
+  defer ioc.Close()
+}
+```
+
+For long-running applications, use `ioc.AwaitTermination()` to keep the main goroutine alive until the process receives a termination signal or the application is closed explicitly through `ioc.Exit`.
+
+```go
+func main() {
+  ioc.Run()
+  defer ioc.Close()
+  ioc.AwaitTermination()
+}
+```
+
+`ioc.Exit` gracefully closes the current ApplicationContext and terminates
+the process with the specified exit code. It never returns.  
+`ioc.Exit` is intended only for exceptional application-wide termination cases,
+for example:
+
+- fatal unrecoverable conditions requiring a specific process exit code
+- command-line/batch applications returning operational status codes
+- explicit user-triggered application termination (for example GUI "Exit")
+- controlled process termination initiated by infrastructure components
+
 ## Application Lifecycle
 
 The `ApplicationContext` manages the complete lifecycle of beans and application events.
@@ -303,54 +445,21 @@ Run phase:
     Bean receives final destroy callback.
 ```
 
-## Application Termination
-
-go-beans supports both short-running batch applications and long-running applications.
-
-If `ioc.AwaitTermination()` is not used, the application behaves like a batch job: `ioc.Run()` starts the context, executes application runners, publishes lifecycle events, and then the `main` function returns normally. Graceful shutdown still happens when `ioc.Close()` is deferred. `ioc.Close()` publishes `ContextClosedEvent`, stops `Lifecycle` beans, invokes destroy callbacks, and releases the global `ApplicationContext`.
-
-```go
-func main() {
-  defer ioc.Close()
-  ioc.Run()
-}
-```
-
-For long-running applications, use `ioc.AwaitTermination()` to keep the main goroutine alive until the process receives a termination signal or the application is closed explicitly through `ioc.Exit`.
-
-```go
-func main() {
-  defer ioc.Close()
-  ioc.Run()
-  ioc.AwaitTermination()
-}
-```
-
-`ioc.Exit` gracefully closes the current ApplicationContext and terminates
-the process with the specified exit code. It never returns.  
-`ioc.Exit` is intended only for exceptional application-wide termination cases,
-for example:
-
-- fatal unrecoverable conditions requiring a specific process exit code
-- command-line/batch applications returning operational status codes
-- explicit user-triggered application termination (for example GUI "Exit")
-- controlled process termination initiated by infrastructure components
-
 ## Application Events
 
 go-beans provides support for application events and listeners.
 
 ### Built-in Application Events
 
-| Event                     | Description                                                                                                                                                                                                                                                                                                                      |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ContextRefreshedEvent`   | Published when the `ApplicationContext` is initialized or refreshed by calling `Refresh()`. At this stage, all non-lazy singleton beans are instantiated, dependencies are injected, initialization callbacks are completed, and `Lifecycle` beans are started. The context is fully initialized and ready for use.              |
-| `ApplicationStartedEvent` | Published when the application startup sequence begins after the context has been refreshed and before `ApplicationRunner` beans are executed.                                                                                                                                                                                   |
-| `ApplicationReadyEvent`   | Published after all `ApplicationRunner` beans have completed. At this stage, the application is considered ready to serve requests and report readiness.                                                                                                                                                                         |
-| `ApplicationFailedEvent`  | Published when application startup fails with an unrecovered error.                                                                                                                                                                                                                                                              |
-| `ContextStartedEvent`     | Published when the `ApplicationContext` is explicitly started by calling `Start()`. Here, "started" means that all `Lifecycle` beans receive an explicit start signal. Typically, this event is used when restarting components after a previous `Stop()` call.                                                                  |
-| `ContextStoppedEvent`     | Published when the `ApplicationContext` is explicitly stopped by calling `Stop()`. Here, "stopped" means that all started `Lifecycle` beans receive an explicit stop signal. A stopped context may later be restarted through `Start()`.                                                                                         |
-| `ContextClosedEvent`      | Published when the `ApplicationContext` is being closed by calling `Close()`. At this stage, the application shutdown sequence begins, `Lifecycle` beans are about to be stopped, and singleton beans are about to be destroyed. Once closed, the context reaches the end of its lifecycle and cannot be refreshed or restarted. |
+| Event | Description |
+| --- | --- |
+| `ContextRefreshedEvent` | Published when the `ApplicationContext` is initialized or refreshed by calling `Refresh()`. At this stage, all non-lazy singleton beans are instantiated, dependencies are injected, initialization callbacks are completed, and `Lifecycle` beans are started. The context is fully initialized and ready for use. |
+| `ApplicationStartedEvent` | Published when the application startup sequence begins after the context has been refreshed and before `ApplicationRunner` beans are executed. |
+| `ApplicationReadyEvent` | Published after all `ApplicationRunner` beans have completed. At this stage, the application is considered ready to serve requests and report readiness. |
+| `ApplicationFailedEvent` | Published when application startup fails during `ioc.Run()`, before the application context is closed. |
+| `ContextStartedEvent` | Published when the `ApplicationContext` is explicitly started by calling `Start()`. Here, "started" means that all `Lifecycle` beans receive an explicit start signal. Typically, this event is used when restarting components after a previous `Stop()` call. |
+| `ContextStoppedEvent` | Published when the `ApplicationContext` is explicitly stopped by calling `Stop()`. Here, "stopped" means that all started `Lifecycle` beans receive an explicit stop signal. A stopped context may later be restarted through `Start()`. |
+| `ContextClosedEvent` | Published when the `ApplicationContext` is being closed by calling `Close()`. At this stage, the application shutdown sequence begins, `Lifecycle` beans are about to be stopped, and singleton beans are about to be destroyed. Once closed, the context reaches the end of its lifecycle and cannot be refreshed or restarted. |
 
 ### Listening for Application Events
 
@@ -542,7 +651,7 @@ Multiple conditions on the same definition must all be satisfied.
 `go-beans` uses Go's standard `log/slog` API. Logging levels are controlled by the application's `slog` configuration.
 
 Enable `INFO` logging to see application context lifecycle information, including the process ID, startup time, shutdown time, and uptime.  
-Enable `DEBUG` logging to list all bean definitions selected for registration in the application context, excluding definitions rejected by profile or conditional constraints.  
+Enable `DEBUG` logging to see instantiated beans, including their names, types, attributes, and registration origins.  
 See also [go-log4g](https://github.com/go-log4g/core).
 
 One common concern about dependency injection frameworks is that startup failures become difficult to debug because abstraction layers hide the original cause.
@@ -642,8 +751,8 @@ func init() {
 }
 
 func TestMain(m *testing.M) {
-  defer ioc.Close()
   ioc.Refresh()
+  defer ioc.Close()
   m.Run()
 }
 ```

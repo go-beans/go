@@ -79,8 +79,7 @@ func init() {
   }).PreDestroy((*pgxpool.Pool).Close).Register()
 
   ioc.Bean[*http.Client]().Factory(func() *http.Client {
-    return env.ConfigurationProperties("package.httpClient", env.ConfigurationProperties("httpClient", &http.Client{
-      Transport: env.ConfigurationProperties("package.httpClient.transport", env.ConfigurationProperties("httpClient.transport", &http.Transport{}))}))
+    return env.ConfigurationProperties("package.httpClient", env.ConfigurationProperties("httpClient", &http.Client{Transport: &http.Transport{}}))
   }).Register()
 
   ioc.Bean[*redis.Client]().Factory(func() *redis.Client {

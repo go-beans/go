@@ -4,8 +4,8 @@ github.com/expr-lang/expr v1.17.8 h1:W1loDTT+0PQf5YteHSTpju2qfUfNoBt4yw9+wOEU9VM
 github.com/expr-lang/expr v1.17.8/go.mod h1:8/vRC7+7HBzESEqt5kKpYXxrxkr31SaO8r40VO/1IT4=
 github.com/go-errr/go v1.0.17 h1:ogb84DgPlTwJbl6vlmyqviTUEC4pp/BH6JCPV8Abtzs=
 github.com/go-errr/go v1.0.17/go.mod h1:hd3Xbk1kA04T6215k89hJOgArzO68BOw3J3ZvaFa4Z0=
-github.com/go-external-config/go v1.0.49 h1:SbSDSPEjdEsphI1qnuo3bnZbq0VV69SOTVvgDwPSzus=
-github.com/go-external-config/go v1.0.49/go.mod h1:HllonymnSTtILC15wINsH5nqyFOI6nKPHFFUlPlhME8=
+github.com/go-external-config/go v1.0.51 h1:sDLCoJNBI+B17560td8q0HSRAZuqjC8BWlf0vXke5dI=
+github.com/go-external-config/go v1.0.51/go.mod h1:HllonymnSTtILC15wINsH5nqyFOI6nKPHFFUlPlhME8=
 github.com/go-jang/go v1.0.8 h1:lz61MDyWQDAPRmsZlJ5bSkn/9PH/ECHas69nK7BEyPI=
 github.com/go-jang/go v1.0.8/go.mod h1:Mn71G8P94o+dKWeg+CxyCKiNWR53PhopLJw3NdlzTkw=
 github.com/magiconair/properties v1.18.12 h1:sT9zQpvTB3B4gzrX0tmZNTEaGyg8Zw55MFYRE32Mr9I=

@@ -3,7 +3,13 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/go-beans/go.svg)](https://pkg.go.dev/github.com/go-beans/go)
 [![Release](https://img.shields.io/github/v/release/go-beans/go)](https://github.com/go-beans/go/releases)
 
-Lightweight, inversion of control implementation inspired by Spring, made for Go idioms
+Lightweight inversion of control implementation inspired by Spring, made for Go idioms
+
+## Installation
+
+```bash
+go get github.com/go-beans/go
+```
 
 ## Using the Container
 
@@ -45,7 +51,7 @@ ioc.Bean[type]().
   Register()
 ```
 
-All configuration methods are optional except `Factory(method)` and the `Register()`.
+All configuration methods are optional except `Factory(method)` and `Register()`.
 
 Within the container itself, these bean definitions are represented as `BeanDefinition` objects, which contain (among other information) the following metadata:
 
@@ -58,16 +64,18 @@ This metadata translates to a set of properties that make up each bean definitio
 
 A bean definition is essentially a recipe for creating one or more objects. The container looks at the recipe for a named bean when asked and uses the configuration metadata encapsulated by that bean definition to create (or acquire) an actual object. `type` can be pointer to a struct `*Service` or interface `MyInterface`. `*Service` implements (can be assigned to) `MyInterface` if methods have a pointer receiver. You can provide `factory` as a reference to `func NewService() *Service` or inline implementation.
 
-Dedicate a file a.k.a. _context_ or _configuration_ for bean definitions inside package `init` method. One can reuse configured and ready-to-go services in different parts of application by for importing package where needed and injecting beans.
+Dedicate a file a.k.a. _context_ or _configuration_ for bean definitions inside package `init()` function. This allows preconfigured services and infrastructure components to be reused across applications simply by importing their context packages.
 
-project/internal/package/context/context.go:
+project/internal/component/context/context.go:
 
 ```go
 func init() {
-  ioc.Bean[*package.ServiceA]().Factory(package.NewServiceA).
-    PostConstruct((*package.ServiceA).PostConstruct).Register()
+  ioc.Bean[*component.ServiceA]().Factory(component.NewServiceA).
+    PostConstruct((*component.ServiceA).PostConstruct).Register()
 
-  ioc.Bean[*package.ServiceB]().Factory(package.NewServiceB).Register()
+  ioc.Bean[*component.ServiceB]().Factory(component.NewServiceB).Register()
+  ioc.Bean[*component.ValidationProcessor]().Factory(component.NewValidationProcessor).Order(10).Register()
+  ioc.Bean[*component.PublishingProcessor]().Factory(component.NewPublishingProcessor).Order(20).Register()
 
   ioc.Bean[*cron.Cron]().Factory(func() *cron.Cron { return cron.New() }).
     PostConstruct((*cron.Cron).Start).
@@ -79,15 +87,15 @@ func init() {
   }).PreDestroy((*pgxpool.Pool).Close).Register()
 
   ioc.Bean[*http.Client]().Factory(func() *http.Client {
-    return env.ConfigurationProperties("package.httpClient", env.ConfigurationProperties("httpClient", &http.Client{Transport: &http.Transport{}}))
+    return env.ConfigurationProperties("component.httpClient", env.ConfigurationProperties("httpClient", &http.Client{Transport: &http.Transport{}}))
   }).Register()
 
   ioc.Bean[*redis.Client]().Factory(func() *redis.Client {
-    return redis.NewClient(env.ConfigurationProperties("package.redis", env.ConfigurationProperties("redis", &redis.Options{})))
+    return redis.NewClient(env.ConfigurationProperties("component.redis", env.ConfigurationProperties("redis", &redis.Options{})))
   }).PreDestroy(func(c *redis.Client) { c.Close() }).Register()
 
   ioc.Bean[*concurrent.Executor]().Name("publishExecutor").Factory(func() *concurrent.Executor {
-    return concurrent.NewExecutor(env.Value[int]("${package.publishParallelism}"), 0)
+    return concurrent.NewExecutor(env.Value[int]("${component.publishParallelism}"), 0)
   }).PreDestroy((*concurrent.Executor).Shutdown).Register()
 }
 ```
@@ -102,7 +110,7 @@ Dependency injection (DI) is a process whereby objects define their dependencies
 
 Code is cleaner with the DI principle, and decoupling is more effective when objects are provided with their dependencies. The object does not look up its dependencies and does not know the location or type of the dependencies. As a result, your services become easier to test, particularly when the dependencies are on interfaces, which allow for stub or mock implementations to be used in unit tests. Each service knows and cares only about its own dependencies when `Service A` uses `Service B` uses `Service C`.
 
-project/internal/package/ServiceA.go:
+project/internal/component/ServiceA.go:
 
 ```go
 type ServiceA struct {
@@ -110,17 +118,18 @@ type ServiceA struct {
   redisClient     *redis.Client        `inject:""`
   scheduler       *cron.Cron           `inject:""`
   serviceB        *ServiceB            `inject:""`
+  processors      []Processor          `inject:""`
   publishExecutor *concurrent.Executor `inject:"publishExecutor"`
 
-  schedule string `value:"${package.schedule:* * 31 2 *}"`
-  workDir  string `value:"${app.workDir:.}"`
+  schedule string `value:"${component.schedule:0 * * * *}"`
+  workDir  string `value:"${component.workDir:.}"`
 
   cronEntryId cron.EntryID
 }
 
 func NewServiceA() *ServiceA {
   return &ServiceA{}
-  // return env.ConfigurationProperties("package.serviceA", &ServiceA{})
+  // return env.ConfigurationProperties("component.serviceA", &ServiceA{})
 }
 
 func (this *ServiceA) PostConstruct() {
@@ -140,13 +149,47 @@ func (this *ServiceA) Stop() {
 
 // Implements cron.Job
 func (this *ServiceA) Run() {
-  ...
+  for _, processor := range this.processors {
+    processor.Process()
+  }
 }
 ```
 
+config/application.yaml:
+
+```yaml
+component:
+  httpClient:
+    timeout: 5s
+  redis:
+    DB: 1
+  publishParallelism: 4
+  schedule: "0 * * * *"
+  workDir: ./work
+
+httpClient: 
+  timeout: '#{30 * time.Second}'
+  transport: 
+    maxIdleConns: 10
+    maxIdleConnsPerHost: 1
+    idleConnTimeout: '#{90 * time.Second}'
+
+redis:
+  addr: ${REDIS_ADDR}
+  password: ${REDIS_PASSWORD}
+  poolSize: 10
+  minIdleConns: 1
+  connMaxIdleTime: '#{5 * time.Minute}'
+  dialTimeout: '#{5 * time.Second}'
+  readTimeout: '#{3 * time.Second}'
+  writeTimeout: '#{3 * time.Second}'
+```
+
+The HTTP and Redis clients are configured using application-wide defaults, which can be overridden by component-specific properties.
+
 ## Bean Scopes
 
-When you create a bean definition, you create a recipe for creating actual instances of the class defined by that bean definition. The idea that a bean definition is a recipe is important, because it means that, as with a type, you can create many object instances from a single recipe.
+When you create a bean definition, you create a recipe for creating actual instances of the type defined by that bean definition. The idea that a bean definition is a recipe is important, because it means that, as with a type, you can create many object instances from a single recipe.
 
 You can control not only the various dependencies and configuration values that are to be plugged into an object that is created from a particular bean definition but also control the scope of the objects created from a particular bean definition. This approach is powerful and flexible, because you can choose the scope of the objects you create through configuration instead of having to bake in the scope of an object at the type level. Beans can be defined to be deployed in one of a number of scopes.
 
@@ -165,11 +208,29 @@ To put it another way, when you define a bean definition and it is scoped as a s
 
 The non-singleton prototype scope of bean deployment results in the creation of a new bean instance every time a request for that specific bean is made. That is, the bean is injected into another bean or you request it through an `ioc.Resolve()` method call on the container. You may want to use the prototype scope for some stateful beans but note that `PreDestroy(method)` is called for `singleton` beans only for `ioc.Close()`.
 
-## Lifecycle Callbacks
+## Initialization and Destruction
+
+Beans can participate in their initialization and destruction through callbacks explicitly registered in the bean definition or by implementing the corresponding lifecycle interfaces.
 
 `PostConstruct(method)` is invoked after the bean has been instantiated and its dependencies have been injected. Non-lazy singleton beans are initialized during `ioc.Refresh()`. Lazy singleton beans are initialized when first required, including when another bean requests them during refresh. A lazy bean that is instantiated during refresh completes initialization before refresh finishes.
 
 `PreDestroy(method)` is invoked during `ioc.Close()` for singleton beans, allowing them to release resources before the application shuts down.
+
+In Go, a method expression is a function whose first argument is the receiver. This allows PostConstruct and PreDestroy to accept either a method expression of the bean type or an ordinary function receiving the bean instance. The latter makes it possible to define context-specific lifecycle callbacks directly in the bean definition, keeping reusable components independent of application-specific initialization and cleanup logic.
+
+```go
+// Method expression
+.PostConstruct((*ServiceA).PostConstruct)
+
+// Context-specific initialization
+.PostConstruct(func(service *ServiceA) {
+  // Configure the bean for this application
+})
+```
+
+Beans implementing the `InitializingBean` interface receive the `AfterPropertiesSet()` callback after dependency injection and configuration binding have completed. If a `PostConstruct` callback is also registered, it is invoked before `AfterPropertiesSet()`.
+
+Beans implementing the `DisposableBean` interface receive the `Destroy()` callback during `ioc.Close()`. If a `PreDestroy` callback is also registered, it is invoked before `Destroy()`. Destruction callbacks are invoked for singleton beans only.
 
 Initialization callbacks run on the original bean instance, even when a `BeanPostProcessor` replaces the instance exposed by the container.
 
@@ -201,7 +262,7 @@ Ordinary circular dependency injection is supported. However, circular `DependsO
 
 Use an explicit order when initialization callbacks must execute in a particular sequence. A bean may receive an injected dependency before that dependency's `PostConstruct` or `AfterPropertiesSet()` callback has executed.
 
-## Start Order
+## Startup and Shutdown
 
 Beans implementing the `Lifecycle` interface participate in application startup and shutdown through their `Start()` and `Stop()` methods.
 
@@ -211,7 +272,7 @@ Lifecycle beans within the same phase are started concurrently. The container wa
 
 Unlike `Order(order)`, which controls bean initialization order, `Phase(phase)` controls lifecycle startup and shutdown order.
 
-## Run Order
+## Application Runners
 
 Beans implementing the `ApplicationRunner` interface are executed through their `Run()` method after the application context has been refreshed and all `Lifecycle` beans have started.
 
@@ -237,7 +298,7 @@ cmd/importer/main.go:
 package main
 
 import (
-  _ "example/internal/storage/context"
+  _ "project/internal/storage/context"
 
   "github.com/go-beans/go/ioc"
 )
@@ -258,7 +319,7 @@ cmd/importer/ImportRunner.go:
 package main
 
 import (
-  "example/internal/storage"
+  "project/internal/storage"
 
   "github.com/go-external-config/go/env"
   "github.com/go-log4g/core/log4g"
@@ -267,13 +328,16 @@ import (
 type ImportRunner struct {
   storageService *storage.StorageService `inject:""`
 
+  // properties
   source string
+  ...
+  
+  // other fields
+  ...
 }
 
 func NewImportRunner() *ImportRunner {
-  return env.ConfigurationProperties("importer", &ImportRunner{
-    source: "data.csv",
-  })
+  return env.ConfigurationProperties("importer", &ImportRunner{})
 }
 
 // Implements ioc.ApplicationRunner
@@ -306,13 +370,13 @@ cmd/dataservice/main.go:
 package main
 
 import (
-  "example/internal/customer"
-  _ "example/internal/customer/context"
-  "example/internal/product"
-  _ "example/internal/product/context"
-  "example/internal/services"
-  "example/internal/grpc"
-  "example/gen/dataservice/v1/dataservicev1connect"
+  "project/internal/customer"
+  _ "project/internal/customer/context"
+  "project/internal/product"
+  _ "project/internal/product/context"
+  "project/internal/services"
+  "project/internal/grpc"
+  "project/gen/dataservice/v1/dataservicev1connect"
 
   "connectrpc.com/connect"
   "github.com/go-beans/go/ioc"
@@ -338,8 +402,6 @@ func main() {
   ioc.AwaitTermination()
 }
 ```
-
-The HTTP server is configured during bean initialization and participates in the application lifecycle through context event listeners. Its configuration and HTTP handler registration are specific to this executable.
 
 The `ioc.AwaitTermination()` call keeps the application running until termination is requested, after which deferred cleanup gracefully shuts down the server and releases other container-managed resources.
 
@@ -472,8 +534,9 @@ ioc.Bean[*ServiceA]().
   Register()
 ```
 
+Method parameter type will be used to filter eligible events to pass to the consumer
+
 ```go
-// Method parameter type will be used to filter eligible events to pass to the consumer
 func (this *ServiceA) OnApplicationReady(event *ioc.ApplicationReadyEvent) {
   slog.Info("application ready")
 }
@@ -514,7 +577,7 @@ ioc.Bean[*app.ServiceA]().Factory(app.NewServiceA).
   Register()
 ```
 
-Consumer service will receive _**all**_ type of events which are assignable to `*UserCreatedEvent`
+Consumer service will receive _**all**_ events assignable to `*UserCreatedEvent`
 
 ```go
 func (this *ServiceA) OnUserCreated(event *UserCreatedEvent) {
@@ -726,24 +789,24 @@ Use the `integration` build tag for integration-test files and the `TestIT` pref
 
 Create a `package_test.go` file containing the integration-test context.
 
-`internal/example/example_test.go`:
+`internal/component/component_test.go`:
 
 ```go
 //go:build integration
 // +build integration
 
-package example_test
+package component_test
 
 import (
-  "example/internal/example"
-  _ "example/internal/example/context"
-  "example/internal/services"
+  "project/internal/component"
+  _ "project/internal/component/context"
+  "project/internal/services"
   "testing"
 
   "github.com/go-beans/go/ioc"
 )
 
-var service = ioc.Resolve[*example.Service]()
+var service = ioc.Resolve[*component.Service]()
 
 func init() {
   ioc.Bean[*services.ExternalClient]().Primary().Factory(NewMockExternalClient).Register()
@@ -763,13 +826,13 @@ Importing the application's context package registers its beans. The test contex
 
 ### Integration Test
 
-`internal/example/Service_test.go`:
+`internal/component/Service_test.go`:
 
 ```go
 //go:build integration
 // +build integration
 
-package example_test
+package component_test
 
 import "testing"
 
@@ -800,12 +863,6 @@ The build tag includes integration-test files, while the `TestIT` prefix filter 
 ## Credits
 
 [The IoC Container](https://docs.spring.io/spring-framework/reference/core/beans.html)
-
-## Installation
-
-```bash
-go get github.com/go-beans/go
-```
 
 ## See also
 

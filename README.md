@@ -87,11 +87,11 @@ func init() {
   }).PreDestroy((*pgxpool.Pool).Close).Register()
 
   ioc.Bean[*http.Client]().Factory(func() *http.Client {
-    return env.ConfigurationProperties("component.httpClient", env.ConfigurationProperties("httpClient", &http.Client{Transport: &http.Transport{}}))
+    return env.ConfigurationProperties(&http.Client{Transport: &http.Transport{}}, "httpClient", "component.httpClient")
   }).Register()
 
   ioc.Bean[*redis.Client]().Factory(func() *redis.Client {
-    return redis.NewClient(env.ConfigurationProperties("component.redis", env.ConfigurationProperties("redis", &redis.Options{})))
+    return redis.NewClient(env.ConfigurationProperties(&redis.Options{}, "redis", "component.redis"))
   }).PreDestroy(func(c *redis.Client) { c.Close() }).Register()
 
   ioc.Bean[*concurrent.Executor]().Name("publishExecutor").Factory(func() *concurrent.Executor {
@@ -129,7 +129,7 @@ type ServiceA struct {
 
 func NewServiceA() *ServiceA {
   return &ServiceA{}
-  // return env.ConfigurationProperties("component.serviceA", &ServiceA{})
+  // return env.ConfigurationProperties(&ServiceA{}, "component.serviceA")
 }
 
 func (this *ServiceA) PostConstruct() {
@@ -168,21 +168,21 @@ component:
   workDir: ./work
 
 httpClient: 
-  timeout: '#{30 * time.Second}'
+  timeout: 30s
   transport: 
     maxIdleConns: 10
     maxIdleConnsPerHost: 1
-    idleConnTimeout: '#{90 * time.Second}'
+    idleConnTimeout: 90s
 
 redis:
   addr: ${REDIS_ADDR}
   password: ${REDIS_PASSWORD}
   poolSize: 10
   minIdleConns: 1
-  connMaxIdleTime: '#{5 * time.Minute}'
-  dialTimeout: '#{5 * time.Second}'
-  readTimeout: '#{3 * time.Second}'
-  writeTimeout: '#{3 * time.Second}'
+  connMaxIdleTime: 5m
+  dialTimeout: 5s
+  readTimeout: 3s
+  writeTimeout: 3s
 ```
 
 The HTTP and Redis clients are configured using application-wide defaults, which can be overridden by component-specific properties.
@@ -329,7 +329,7 @@ type ImportRunner struct {
   storageService *storage.StorageService `inject:""`
 
   // properties
-  source string
+  source string `validate:"notBlank"`
   ...
   
   // other fields
@@ -337,7 +337,7 @@ type ImportRunner struct {
 }
 
 func NewImportRunner() *ImportRunner {
-  return env.ConfigurationProperties("importer", &ImportRunner{})
+  return env.ConfigurationProperties(&ImportRunner{}, "importer")
 }
 
 // Implements ioc.ApplicationRunner
@@ -354,7 +354,7 @@ importer:
   source: data/customers.csv
 ```
 
-The shared context package registers the storage service, while the executable registers its own application runner. The container configures the runner, injects its dependencies, and executes it as part of `ioc.Run()`.
+The shared context package registers the storage service, while the executable registers its own application runner. The factory binds and validates its configuration properties using [go-external-config](https://github.com/go-external-config/go). The container injects its dependencies and executes the runner as part of `ioc.Run()`.
 
 After all application runners have completed, the application context is gracefully closed when `main()` returns.
 
@@ -649,7 +649,7 @@ When no expected value is provided, nested properties also satisfy the condition
 
 ```go
 ioc.Bean[*v9.Client]().ConditionalOnProperty("redis").Factory(func() *v9.Client {
-  return v9.NewClient(env.ConfigurationProperties("redis", &v9.Options{}))
+  return v9.NewClient(env.ConfigurationProperties(&v9.Options{}, "redis"))
 }).PreDestroy(func(c *v9.Client) { c.Close() }).Register()
 ```
 

@@ -45,6 +45,7 @@ ioc.Bean[type]().
   Order(order).
   Phase(phase).
   Factory(method).
+  ConfigurationProperties(prefixes...).
   PostConstruct(method).
   PreDestroy(method).
   EventListener(method).
@@ -87,8 +88,8 @@ func init() {
   }).PreDestroy((*pgxpool.Pool).Close).Register()
 
   ioc.Bean[*http.Client]().Factory(func() *http.Client {
-    return env.ConfigurationProperties(&http.Client{Transport: &http.Transport{}}, "httpClient", "component.httpClient")
-  }).Register()
+    return &http.Client{Transport: &http.Transport{}}
+  }).ConfigurationProperties("httpClient", "component.httpClient").Register()
 
   ioc.Bean[*redis.Client]().Factory(func() *redis.Client {
     return redis.NewClient(env.ConfigurationProperties(&redis.Options{}, "redis", "component.redis"))
@@ -110,6 +111,9 @@ Dependency injection (DI) is a process whereby objects define their dependencies
 
 Code is cleaner with the DI principle, and decoupling is more effective when objects are provided with their dependencies. The object does not look up its dependencies and does not know the location or type of the dependencies. As a result, your services become easier to test, particularly when the dependencies are on interfaces, which allow for stub or mock implementations to be used in unit tests. Each service knows and cares only about its own dependencies when `Service A` uses `Service B` uses `Service C`.
 
+The container binds fields marked with the `value` tag. Use `ConfigurationProperties(prefixes...)` to bind multiple fields from a common location 
+in the configuration hierarchy. Properties are bound recursively by field name, following the configuration tree. Validation using the `validate` tag is performed after all configuration binding is complete, before bean initialization callbacks.
+
 project/internal/component/ServiceA.go:
 
 ```go
@@ -122,14 +126,13 @@ type ServiceA struct {
   publishExecutor *concurrent.Executor `inject:"publishExecutor"`
 
   schedule string `value:"${component.schedule:0 * * * *}"`
-  workDir  string `value:"${component.workDir:.}"`
+  workDir  string `value:"${app.workDir:.}"`
 
   cronEntryId cron.EntryID
 }
 
 func NewServiceA() *ServiceA {
   return &ServiceA{}
-  // return env.ConfigurationProperties(&ServiceA{}, "component.serviceA")
 }
 
 func (this *ServiceA) PostConstruct() {
@@ -299,12 +302,13 @@ package main
 
 import (
   _ "project/internal/storage/context"
-
   "github.com/go-beans/go/ioc"
 )
 
 func init() {
-  ioc.Bean[*ImportRunner]().Factory(NewImportRunner).Register()
+  ioc.Bean[*ImportRunner]().Factory(NewImportRunner).
+    ConfigurationProperties("importer").
+    Register()
 }
 
 func main() {
@@ -320,8 +324,6 @@ package main
 
 import (
   "project/internal/storage"
-
-  "github.com/go-external-config/go/env"
   "github.com/go-log4g/core/log4g"
 )
 
@@ -337,7 +339,7 @@ type ImportRunner struct {
 }
 
 func NewImportRunner() *ImportRunner {
-  return env.ConfigurationProperties(&ImportRunner{}, "importer")
+  return &ImportRunner{}
 }
 
 // Implements ioc.ApplicationRunner

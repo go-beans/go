@@ -84,32 +84,33 @@ type BeanDefinition interface {
 }
 
 type BeanDefinitionImpl[T any] struct {
-	origin               string
-	scope                Scope
-	t                    reflect.Type
-	names                []string
-	primary              bool
-	lazy                 bool
-	dependsOn            []string
-	phase                *int
-	order                *int
-	profiles             []string
-	propertyCondition    *PropertyCondition
-	expressionCondition  *ExpressionCondition
-	beanCondition        *BeanCondition
-	missingBeanCondition *MissingBeanCondition
-	factoryMethod        func() T
-	postConstructMethod  func(T)
-	preDestroyMethod     func(T)
-	instance             atomic.Pointer[T]
-	originalInstance     T
-	instances            []any
-	instancesMu          sync.RWMutex
-	injection            atomic.Bool
-	initializationState  atomic.Int32
-	initializationWg     sync.WaitGroup
-	mutex                sync.Mutex
-	eventListenerMethods []eventListenerMethod
+	origin                string
+	scope                 Scope
+	t                     reflect.Type
+	names                 []string
+	primary               bool
+	lazy                  bool
+	dependsOn             []string
+	phase                 *int
+	order                 *int
+	profiles              []string
+	configurationPrefixes []string
+	propertyCondition     *PropertyCondition
+	expressionCondition   *ExpressionCondition
+	beanCondition         *BeanCondition
+	missingBeanCondition  *MissingBeanCondition
+	factoryMethod         func() T
+	postConstructMethod   func(T)
+	preDestroyMethod      func(T)
+	instance              atomic.Pointer[T]
+	originalInstance      T
+	instances             []any
+	instancesMu           sync.RWMutex
+	injection             atomic.Bool
+	initializationState   atomic.Int32
+	initializationWg      sync.WaitGroup
+	mutex                 sync.Mutex
+	eventListenerMethods  []eventListenerMethod
 }
 
 func newBeanDefinition[T any]() *BeanDefinitionImpl[T] {
@@ -265,6 +266,15 @@ func (this *BeanDefinitionImpl[T]) EventListener(method any) *BeanDefinitionImpl
 func (this *BeanDefinitionImpl[T]) Factory(f func() T) *BeanDefinitionImpl[T] {
 	lang.Assert(this.factoryMethod == nil, "Factory is defined twice")
 	this.factoryMethod = f
+	return this
+}
+
+// Specify configuration prefixes to bind multiple fields from a common location
+// in the configuration hierarchy. Properties are bound recursively by field name,
+// following the configuration tree.
+func (this *BeanDefinitionImpl[T]) ConfigurationProperties(prefixes ...string) *BeanDefinitionImpl[T] {
+	lang.Assert(this.configurationPrefixes == nil, "ConfigurationProperties is defined twice")
+	this.configurationPrefixes = prefixes
 	return this
 }
 
@@ -443,8 +453,10 @@ func (this *BeanDefinitionImpl[T]) injectDependencies(instance any) {
 	value := reflect.ValueOf(instance)
 
 	if value.Kind() == reflect.Pointer && !value.IsNil() && value.Elem().Kind() == reflect.Struct {
-		env.BindPropertiesAny(instance)
+		env.BindConfigurationPropertiesAny(instance, this.configurationPrefixes...)
 		injectBeansAny(instance)
+	} else {
+		lang.Assert(len(this.configurationPrefixes) == 0, "ConfigurationProperties requires a non-nil pointer to a struct: %v", this)
 	}
 }
 

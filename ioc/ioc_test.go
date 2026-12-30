@@ -16,6 +16,17 @@ import (
 func TestMain(m *testing.M) {
 	fmt.Println("Before all")
 	env.SetActiveProfiles("test")
+	env.RegisterPropertySource(env.MapPropertySourceOfMap("ioc-configuration-properties", map[string]string{
+		"iocConfiguration.defaultPort":   "0",
+		"iocConfiguration.timeout":       "5s",
+		"iocConfiguration.base.host":     "localhost",
+		"iocConfiguration.base.port":     "8080",
+		"iocConfiguration.override.port": "9010",
+	}))
+
+	ioc.Bean[*ConfiguredBean]().Factory(NewConfiguredBean).
+		ConfigurationProperties("iocConfiguration.base", "iocConfiguration.override").
+		PostConstruct((*ConfiguredBean).PostConstruct).Register()
 
 	ioc.Bean[*Counter]().Name("singletonCounter", "counter").Factory(NewCounter).Register()
 	ioc.Bean[*Counter]().Scope("prototype").Name("prototypeCounter").Factory(NewCounter).Register()
@@ -77,6 +88,30 @@ func TestMain(m *testing.M) {
 	m.Run()
 
 	fmt.Println("After all")
+}
+
+type ConfiguredBean struct {
+	host        string        `validate:"notBlank"`
+	port        int           `value:"${iocConfiguration.defaultPort}" validate:"positive"`
+	timeout     time.Duration `value:"${iocConfiguration.timeout}" validate:"positive"`
+	initialized bool
+}
+
+func NewConfiguredBean() *ConfiguredBean {
+	return &ConfiguredBean{}
+}
+
+func (this *ConfiguredBean) PostConstruct() {
+	this.initialized = this.host == "localhost" && this.port == 9010 && this.timeout == 5*time.Second
+}
+
+func Test_IocConfigurationProperties(test *testing.T) {
+	bean := ioc.Resolve[*ConfiguredBean]()()
+
+	require.Equal(test, "localhost", bean.host)
+	require.Equal(test, 9010, bean.port)
+	require.Equal(test, 5*time.Second, bean.timeout)
+	require.True(test, bean.initialized)
 }
 
 func Test_Ioc(t *testing.T) {

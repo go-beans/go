@@ -307,8 +307,7 @@ import (
 
 func init() {
   ioc.Bean[*ImportRunner]().Factory(NewImportRunner).
-    ConfigurationProperties("importer").
-    Register()
+    ConfigurationProperties("importer").Register()
 }
 
 func main() {
@@ -530,10 +529,8 @@ go-beans provides support for application events and listeners.
 Register one method (or more) using `.EventListener(...)`
 
 ```go
-ioc.Bean[*ServiceA]().
-  Factory(NewServiceA).
-  EventListener((*ServiceA).OnApplicationReady).
-  Register()
+ioc.Bean[*ServiceA]().Factory(NewServiceA).
+  EventListener((*ServiceA).OnApplicationReady).Register()
 ```
 
 Method parameter type will be used to filter eligible events to pass to the consumer
@@ -575,8 +572,7 @@ Consumer registration
 
 ```go
 ioc.Bean[*app.ServiceA]().Factory(app.NewServiceA).
-  EventListener((*app.ServiceA).OnUserCreated).
-  Register()
+  EventListener((*app.ServiceA).OnUserCreated).Register()
 ```
 
 Consumer service will receive _**all**_ events assignable to `*UserCreatedEvent`
@@ -643,8 +639,7 @@ An explicit expected value requires an exact match:
 ```go
 ioc.Bean[*SomeService]().
   ConditionalOnProperty("service.enabled", "true").
-  Factory(NewSomeService).
-  Register()
+  Factory(NewSomeService).Register()
 ```
 
 When no expected value is provided, nested properties also satisfy the condition. This supports configuration prefixes used by `env.ConfigurationProperties()`, even when the prefix itself has no direct value.
@@ -668,8 +663,7 @@ redis:
 ```go
 ioc.Bean[*RedisService]().
   ConditionalOnExpression("${redis.enabled:false} && ${cache.enabled:true}").
-  Factory(NewRedisService).
-  Register()
+  Factory(NewRedisService).Register()
 ```
 
 ### Bean Conditions
@@ -679,8 +673,7 @@ ioc.Bean[*RedisService]().
 ```go
 ioc.Bean[*StorageManager]().
   ConditionalOnBean(reflect.TypeFor[Storage]()).
-  Factory(NewStorageManager).
-  Register()
+  Factory(NewStorageManager).Register()
 ```
 
 `ConditionalOnMissingBean(type, optionalName)` registers a bean when no previously selected bean matches the specified type.
@@ -688,8 +681,7 @@ ioc.Bean[*StorageManager]().
 ```go
 ioc.Bean[*StorageImpl]().
   ConditionalOnMissingBean(reflect.TypeFor[Storage]()).
-  Factory(NewStorageImpl).
-  Register()
+  Factory(NewStorageImpl).Register()
 ```
 
 Both methods accept an optional bean name. When provided, the condition requires a match on both type and name.
@@ -869,5 +861,4 @@ The build tag includes integration-test files, while the `TestIT` prefix filter 
 ## See also
 
 [github.com/go-external-config/go](https://github.com/go-external-config/go)  
-[github.com/go-log4g](https://github.com/go-log4g/core)  
 [github.com/go-errr/go](https://github.com/go-errr/go)  

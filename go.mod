@@ -4,7 +4,7 @@ go 1.26.2
 
 require (
 	github.com/go-errr/go v1.0.17
-	github.com/go-external-config/go v1.0.52
+	github.com/go-external-config/go v1.0.53
 	github.com/go-jang/go v1.0.10
 	github.com/stretchr/testify v1.11.1
 )

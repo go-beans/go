@@ -239,7 +239,7 @@ Initialization callbacks run on the original bean instance, even when a `BeanPos
 
 ## Bean Post-Processors
 
-A `BeanPostProcessor` can replace a singleton bean with another instance, such as a caching, monitoring, or security proxy.
+A `BeanPostProcessor` can replace a bean with another instance, such as a caching, monitoring, or security proxy.
 
 Post-processors run before and after bean initialization, either during `ioc.Refresh()` or when a lazy bean is initialized later. They may return an updated instance or a replacement assignable to the bean's registered type.
 
